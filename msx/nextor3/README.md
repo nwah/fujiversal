@@ -37,9 +37,17 @@ mode: that mode needs a 128K mapper, and less boots MSX-DOS 1 mode.
 The driver has no transport of its own. It finds the UNAPI ROM in subslot 1
 by the `FUJINET` tag at 4010h and calls the fixed entry at 4018h through
 `CALSLT`. Interrupts stay off for each call, since `CALSLT` has the kernel
-out of page 1. The parameter block and a 512 byte bounce buffer, for
-transfers that reach into page 2, are in the page 3 work area the kernel
-allocates.
+out of page 1. The UNAPI call changes no slots, so sectors go straight to
+or from the caller's memory in pages 0, 2 and 3.
+
+The page 3 work area the kernel allocates holds the parameter block and
+little else, about 60 bytes, since it comes off HIMEM. Some MSX-DOS 1 games
+need nearly all the memory a disk ROM leaves them: Quinpl clears up to
+DDFFh, below its stack at HIMEM. The 304 byte slot table and FORMAT's
+sectors go through 512 bytes of RAM the firmware serves at 8000h in page 2
+of the Nextor subslot instead. The driver maps that in with the slot and
+subslot registers themselves, not SLTTBL, and keeps interrupts off until
+page 2 is back.
 
 ## Devices
 

@@ -80,32 +80,14 @@ static const uint8_t fuji_field_numbytes_table[] = {0, 1, 2, 3, 4, 2, 4, 4};
 #define fuji_field_numbytes(descr) fuji_field_numbytes_table[descr]
 #define FUJI_FIELD_AUX_MASK 0x07
 
-static uint8_t msx_get_page_slot(uint8_t page)
-{
-  uint8_t slots = inp(0xA8);
-
-  return (slots >> (page * 2)) & 0x03;
-}
-
-static void msx_set_page_slot(uint8_t page, uint8_t slot)
-{
-  uint8_t slots = inp(0xA8);
-  uint8_t shift = page * 2;
-  uint8_t mask = 0x03 << shift;
-
-  slots = (slots & ~mask) | ((slot & 0x03) << shift);
-  outp(0xA8, slots);
-}
-
 /*--- SLIP-encode a fujibus_packet over the IO window and read back the
- *    reply. `func` is FUJI_CALL_WRITE or FUJI_CALL_READ. io_window_enter/
- *    exit handle the subslot register and are no-ops if not expanded.
+ *    reply. `func` is FUJI_CALL_WRITE or FUJI_CALL_READ. The window is
+ *    decoded at the top of this ROM's page, so no slot changes: pbuf may be
+ *    anywhere outside page 1.
  */
 static uint8_t fuji_packet_call(uint8_t func, fujibus_packet *packet_ptr,
                                 void *pbuf, uint16_t plen)
 {
-  uint8_t saved_slot, my_slot;
-  uint8_t saved_sub;
   uint8_t ck1, ck2;
   uint16_t rlen;
   uint8_t idle;
@@ -127,18 +109,6 @@ static uint8_t fuji_packet_call(uint8_t func, fujibus_packet *packet_ptr,
   if (func == FUJI_CALL_WRITE)
     ck1 = fuji_calc_checksum(pbuf, plen, ck1);
   packet_ptr->header.checksum = ck1;
-
-  /*--- Page in memory-mapped IO ---
-   * Page 2's primary slot must match page 1's (our slot) -- a no-op if
-   * already expanded, or what makes the window visible if not. io_window_
-   * enter() then points page 2 at our own subslot, in case the client left
-   * it on another one (the cartridge).
-   */
-  my_slot = msx_get_page_slot(1);
-  saved_slot = msx_get_page_slot(2);
-  msx_set_page_slot(2, my_slot);
-
-  saved_sub = io_window_enter();    /* page 2 -> our subslot, if expanded */
 
   // Drop a late reply to an earlier, timed-out call. Several empty polls in a
   // row, since the adapter refills the port a byte at a time.
@@ -210,9 +180,6 @@ static uint8_t fuji_packet_call(uint8_t func, fujibus_packet *packet_ptr,
   success = true;
 
  done:
-  /*--- Restore: undo subslot change, then primary slot --- */
-  io_window_exit(saved_sub);
-  msx_set_page_slot(2, saved_slot);
   return success;
 }
 

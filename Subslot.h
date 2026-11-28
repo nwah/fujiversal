@@ -12,7 +12,7 @@
 // The cartridge's slot layout, chosen by the mode byte of a ROM mode command.
 // Expanded (power-on default): the subslot register is at FFFFh, subslot 0 holds
 // CONFIG or the user ROM, subslot 1 holds the UNAPI ROM (page 1) and the IO
-// window (BFFCh-BFFFh), subslot 2 holds the Nextor kernel when the mode enables
+// window (BFFCh-BFFFh, and 7FFCh-7FFFh over the ROM's last four bytes), subslot 2 holds the Nextor kernel when the mode enables
 // it, subslot 3 holds a 128K memory mapper beside Nextor unless user ROM B
 // (mode bit 6) or a user ROM too big to share the pool needs the space, so a
 // machine with only 64K gets Nextor's full MSX-DOS 2 mode. With

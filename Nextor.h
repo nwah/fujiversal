@@ -4,6 +4,7 @@
 // Include after board_defs.h and Mapper.h.
 
 #include <cstdint>
+#include <cstring>
 
 #ifdef RD_PIN
 #define NEXTOR_ROM_PATH STR(build/BOARD_NAME/nextor_rom.h)
@@ -11,11 +12,17 @@
 
 // The built-in Nextor kernel (ASCII16), served from subslot 2. The image is
 // startup-copied into RAM with the rest of the data, so reads never wait on
-// flash.
+// flash. Page 2 holds the driver's 512 byte buffer instead of kernel banks,
+// so the driver needs no buffer in the MSX's page 3.
 class Nextor
 {
+public:
+  static constexpr uint16_t BUFFER_ADDR = 0x8000;
+  static constexpr uint16_t BUFFER_SIZE = 512;
+
 private:
   Mapper _mapper;
+  uint8_t _buffer[BUFFER_SIZE];
 
 public:
   Nextor() {
@@ -25,10 +32,24 @@ public:
   }
 
   // Core 1: back to the power-on banks, when a mode command enables Nextor.
-  inline void activate(void) { _mapper.activate(); return; }
+  inline void activate(void) {
+    _mapper.activate();
+    memset(_buffer, 0, sizeof(_buffer));
+    return;
+  }
 
   // Core 1: the byte a read gets, or -1. Bank register writes switch banks.
   inline int access(BusSignals bus) {
+    if (bus.addr >= BUFFER_ADDR) {
+      uint16_t offset = bus.addr - BUFFER_ADDR;
+      if (offset >= BUFFER_SIZE)
+        return -1;
+      if (Mapper::isWrite(bus)) {
+        _buffer[offset] = bus.data;
+        return -1;
+      }
+      return _buffer[offset];
+    }
     if (_mapper.isRemap(bus)) {
       _mapper.remap(bus);
       return -1;

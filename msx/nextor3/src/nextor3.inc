@@ -26,4 +26,5 @@ E_IDEVN:	equ	0B5h
 RDSLT:		equ	000Ch
 CALSLT:		equ	001Ch
 EXPTBL:		equ	0FCC1h
+SLTTBL:		equ	0FCC5h
 JIFFY:		equ	0FC9Eh

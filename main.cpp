@@ -41,6 +41,22 @@
 #define IO_TOP     (IO_BASE + 4)
 #endif
 
+// On /RD boards UNAPI's subslot also decodes the window at the top of page 1,
+// over the UNAPI ROM's last four bytes, so the ROM can reach the FujiNet
+// without mapping its subslot over page 2.
+static inline bool isIoAddr(uint16_t addr, Subslot::Holder holder)
+{
+  if (IO_BASE <= addr && addr < IO_TOP)
+    return true;
+#ifdef RD_PIN
+  const uint16_t base = IO_BASE - 0x4000;
+  return holder == Subslot::HOLDER_UNAPI && base <= addr && addr < base + (IO_TOP - IO_BASE);
+#else
+  (void) holder;
+  return false;
+#endif
+}
+
 #define IO_FLAG_USERROM_READY    0x40
 #define IO_FLAG_ROM_MODE_CMD     0b00000100
 #define IO_FLAG_USERROM_ENABLE   0b00000001
@@ -306,7 +322,7 @@ void __time_critical_func(romulan)(void)
       last_bus_state = bus.combined;
       continue;
     }
-    if (holder == Subslot::HOLDER_UNAPI && !(IO_BASE <= bus.addr && bus.addr < IO_TOP)) {
+    if (holder == Subslot::HOLDER_UNAPI && !isIoAddr(bus.addr, holder)) {
       int data;
       if (!Mapper::isWrite(bus) && (data = Subslot::unapiByte(bus.addr)) >= 0)
         pio_put_fifo(PSM_READ, data);
@@ -363,7 +379,7 @@ void __time_critical_func(romulan)(void)
 #endif
 
     // FIXME - only check IO_BASE if rom_ptr == ROM
-    bool io_window = IO_BASE <= bus.addr && bus.addr < IO_TOP
+    bool io_window = isIoAddr(bus.addr, holder)
       && subslot.ioWindowOpen(holder, user_rom.isActive());
     if (io_window) {
       unsigned io_reg = (bus.addr - IO_BASE) & 0x3;

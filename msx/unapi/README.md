@@ -13,7 +13,6 @@ adapter's IO window, so programs anywhere in the machine can reach the FujiNet.
 | `src/unapi_entry.s` | UNAPI routine dispatcher |
 | `src/fuji_call.c`, `fuji_call.h`, `fuji_call.inc` | Builds FujiBus packets and exchanges them with the FujiNet |
 | `src/checksum.s` | `fuji_calc_checksum`: the FujiBus checksum over one buffer, seeded to continue across two |
-| `src/subslot.s` | `io_window_enter`/`io_window_exit`: maps our own subslot into page 2 so the IO window is decoded |
 | `src/port_*.s`, `portio.h`, `portio.inc` | Byte and SLIP-framed IO through the window |
 | `src/timeout.s` | Loop-counted timeouts for the port routines |
 | `src/getslt.s`, `getwrk.s`, `toupper.s` | Slot, work-area and string helpers |
@@ -24,9 +23,12 @@ adapter's IO window, so programs anywhere in the machine can reach the FujiNet.
 ## How it fits
 
 The msx_proto_260402 firmware serves it from subslot 1 of the cartridge, with
-the IO window in page 2 of the same subslot; CONFIG or the user ROM sits in
-subslot 0, and Nextor (msx/nextor3), when enabled, in subslot 2. With mode
-$1C the slot is left unexpanded and holds only this ROM and the window.
+the IO window at BFFCh in page 2 of the same subslot and a copy at 7FFCh, over
+the ROM's last four bytes, which the ROM uses: a call changes no slots, so its
+buffers can be anywhere but page 1, and those four bytes must stay padding
+(the top-level build checks). CONFIG or the user ROM sits in subslot 0, and
+Nextor (msx/nextor3), when enabled, in subslot 2. With mode $1C the slot is
+left unexpanded and holds only this ROM and the window.
 Programs reach the FujiNet through it by EXTBIO; a client that initialises
 first finds it by the 4010h tag and calls it at 4018h. Routine numbers match
 fujinet-lib.

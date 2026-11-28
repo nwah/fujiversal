@@ -43,6 +43,12 @@ FMT_ROOT_SECTORS:	equ	7	; 112 entries
 CACHE_JIFFIES:		equ	120	; about 2 seconds
 CACHE_ROM:		equ	2	; cache entry for a ROM; hashes are odd
 
+;--- The cartridge's buffer for the slot table and FORMAT's sectors: page 2
+;    of the Nextor subslot holds 512 bytes of RAM, so the work area in page 3
+;    stays small. BUF_ENTER maps it in.
+
+CART_BUFFER:		equ	8000h
+
 ;--- The UNAPI ROM
 
 UNAPI_ID_ADDR:		equ	4010h
@@ -50,8 +56,9 @@ UNAPI_ENTRY_ADDR:	equ	4018h
 UNAPI_WRITE:		equ	1
 UNAPI_READ:		equ	2
 
-;--- Work area, in page 3: the UNAPI call pages over page 1 and page 2, so
-;    the parameter block and any buffer it points at must be out of both.
+;--- Work area, in page 3. It is kept small, since every byte of it comes
+;    off HIMEM, and some DOS 1 games need nearly all the memory a disk ROM
+;    leaves them (Quinpl clears up to DDFFh, below its stack at HIMEM).
 
 W_PARAMS:	equ	0	; FujiNetParams, 11 bytes
 P_DEVICE:	equ	W_PARAMS+0
@@ -75,8 +82,11 @@ W_SPT:		equ	W_HEADS+1
 W_TOTAL:	equ	W_SPT+1		; word: sectors
 W_MEDIA:	equ	W_TOTAL+2	; media ID and FAT sectors FORMAT writes
 W_SPF:		equ	W_MEDIA+1
-W_BUFFER:	equ	W_SPF+1
-WRK_SIZE:	equ	W_BUFFER+SECTOR_SIZE
+W_SAVE_A8:	equ	W_SPF+1		; slots BUF_ENTER found, for BUF_EXIT
+W_SAVE_SUB:	equ	W_SAVE_A8+1
+W_IFF:		equ	W_SAVE_SUB+1	; flags with IFF2 in P/V, from BUF_ENTER
+W_SMALL:	equ	W_IFF+1		; the device name, or the PERCOM block
+WRK_SIZE:	equ	W_SMALL+STR_DEVICE_LEN
 
 VER_MAIN:	equ	1
 VER_SEC:	equ	0
@@ -314,7 +324,7 @@ DV_STRING:
 	push	hl
 	push	bc
 	call	GET_WORK
-	call	BUFFER_ADDR
+	call	SMALL_ADDR
 	ex	de,hl
 	ld	hl,STR_DEVICE
 	ld	bc,STR_DEVICE_LEN
@@ -325,7 +335,7 @@ DV_STRING:
 	ld	a,c
 	add	a,'0'
 	ld	(de),a
-	call	BUFFER_ADDR
+	call	SMALL_ADDR
 	ex	de,hl
 	pop	hl
 	jp	OUT_STR
@@ -412,7 +422,7 @@ GET_GEOM:
 	ld	(iy+P_DEVICE),a
 	ld	(iy+P_COMMAND),FUJICMD_PERCOM_READ
 	ld	(iy+P_DESCR),0
-	call	BUFFER_ADDR
+	call	SMALL_ADDR
 	ld	(iy+P_BUFFER),l
 	ld	(iy+P_BUFFER+1),h
 	ld	(iy+P_LENGTH),PERCOM_LEN
@@ -422,7 +432,7 @@ GET_GEOM:
 	pop	bc
 	ret	c
 
-	call	BUFFER_ADDR
+	call	SMALL_ADDR
 	ld	a,(hl)		; tracks, 0 for more than 255
 	or	a
 	scf
@@ -508,6 +518,9 @@ DV_FORMAT:
 	call	FMT_LAYOUT
 	jp	c,NOT_IMPL
 
+	push	bc
+	call	BUF_ENTER
+	pop	bc
 	call	CLEAR_BUF
 	ex	de,hl
 	push	bc
@@ -515,9 +528,7 @@ DV_FORMAT:
 	ld	bc,BOOT_SECTOR_LEN
 	ldir
 	pop	bc
-	call	BUFFER_ADDR
-	ld	de,13h
-	add	hl,de
+	ld	hl,CART_BUFFER+13h
 	ld	a,(iy+W_TOTAL)
 	ld	(hl),a		; 13h: total sectors
 	inc	hl
@@ -566,11 +577,13 @@ DF_WRITE:
 	jr	c,DF_FAILED
 	inc	de
 	djnz	DF_LOOP
+	call	BUF_EXIT
 	xor	a
 	ret
 
 ;--- The query has no code for a failed write
 DF_FAILED:
+	call	BUF_EXIT
 	ld	(iy+W_CACHED),0
 	jp	NOT_IMPL
 
@@ -674,17 +687,18 @@ SLOT_ENTRY:
 
 SE_REFRESH:
 	push	bc
+	call	BUF_ENTER
 	ld	(iy+P_DEVICE),FUJI_DEVICEID_FUJINET
 	ld	(iy+P_COMMAND),FUJICMD_READ_DEVICE_SLOTS
 	ld	(iy+P_DESCR),0
-	call	BUFFER_ADDR
-	ld	(iy+P_BUFFER),l
-	ld	(iy+P_BUFFER+1),h
+	ld	(iy+P_BUFFER),CART_BUFFER & 0FFh
+	ld	(iy+P_BUFFER+1),CART_BUFFER / 256
 	ld	(iy+P_LENGTH),SLOTS_REPLY & 0FFh
 	ld	(iy+P_LENGTH+1),SLOTS_REPLY / 256
 	ld	a,UNAPI_READ
 	call	FUJI_CALL
 	jr	nc,SE_FILL
+	call	BUF_EXIT
 	ld	(iy+W_CACHED),0
 	pop	bc
 	xor	a
@@ -699,6 +713,7 @@ SE_FILL_LOOP:
 	ld	(hl),a
 	dec	c
 	jr	nz,SE_FILL_LOOP
+	call	BUF_EXIT
 	ld	hl,(JIFFY)
 	ld	(iy+W_CACHE_TIME),l
 	ld	(iy+W_CACHE_TIME+1),h
@@ -734,7 +749,7 @@ CACHE_ADDR:
 	pop	de
 	ret
 
-;--- Device C's entry in the table in the work buffer
+;--- Device C's entry in the table in the cartridge buffer
 ;    Out: A = 0 if the slot is empty, CACHE_ROM if it holds a ROM, else a
 ;         hash of the entry (odd). C is preserved.
 ;
@@ -743,7 +758,7 @@ CACHE_ADDR:
 ;    a slot too, but has no sectors to read.
 
 SE_PARSE:
-	call	BUFFER_ADDR
+	ld	hl,CART_BUFFER
 	ld	de,SLOT_ENTRY_LEN
 	ld	b,c
 	jr	SE_FIND
@@ -829,8 +844,8 @@ IR_OUT:
 ;         HL = transfer address, DE = address of the 4 byte sector number
 ;    Out: A = error code, B = sectors transferred
 ;
-;    Neither address is in page 1, but a transfer may run into page 2, which
-;    the UNAPI call pages over: such sectors bounce through the work area.
+;    Neither address is in page 1. The UNAPI call changes no slots, so each
+;    sector goes straight to or from the caller's memory.
 
 READ_WRITE:
 	ld	c,a
@@ -916,39 +931,6 @@ RW_ERR:
 ;    Out: Cy = 1 on failure
 
 RW_SECTOR:
-	ld	a,(iy+W_ADDR+1)
-	cp	3Eh
-	jr	c,RW_DIRECT	; ends below page 1
-	cp	0C0h
-	jr	nc,RW_DIRECT	; page 3
-
-	call	BUFFER_ADDR
-	ld	(iy+P_BUFFER),l
-	ld	(iy+P_BUFFER+1),h
-	bit	0,(iy+W_WRITE)
-	jr	z,RW_BOUNCE_READ
-
-	ex	de,hl
-	ld	l,(iy+W_ADDR)
-	ld	h,(iy+W_ADDR+1)
-	ld	bc,SECTOR_SIZE
-	ldir
-	ld	a,UNAPI_WRITE
-	jr	FUJI_CALL
-
-RW_BOUNCE_READ:
-	ld	a,UNAPI_READ
-	call	FUJI_CALL
-	ret	c
-	call	BUFFER_ADDR
-	ld	e,(iy+W_ADDR)
-	ld	d,(iy+W_ADDR+1)
-	ld	bc,SECTOR_SIZE
-	ldir
-	or	a
-	ret
-
-RW_DIRECT:
 	ld	a,(iy+W_ADDR)
 	ld	(iy+P_BUFFER),a
 	ld	a,(iy+W_ADDR+1)
@@ -1031,7 +1013,7 @@ GET_WORK:
 	pop	af
 	ret
 
-;--- Write the work buffer to sector DE of device C
+;--- Write the cartridge buffer to sector DE of device C, with it mapped in
 ;    Out: Cy = 1 on failure. BC and DE are preserved.
 
 WRITE_BUF:
@@ -1046,9 +1028,8 @@ WRITE_BUF:
 	ld	(iy+P_AUX+1),d
 	ld	(iy+P_AUX+2),0
 	ld	(iy+P_AUX+3),0
-	call	BUFFER_ADDR
-	ld	(iy+P_BUFFER),l
-	ld	(iy+P_BUFFER+1),h
+	ld	(iy+P_BUFFER),CART_BUFFER & 0FFh
+	ld	(iy+P_BUFFER+1),CART_BUFFER / 256
 	ld	(iy+P_LENGTH),SECTOR_SIZE & 0FFh
 	ld	(iy+P_LENGTH+1),SECTOR_SIZE / 256
 	ld	a,UNAPI_WRITE
@@ -1057,34 +1038,128 @@ WRITE_BUF:
 	pop	bc
 	ret
 
-;--- Zero the work buffer
-;    Out: HL = the work buffer. BC and DE are preserved.
+;--- Zero the cartridge buffer, with it mapped in
+;    Out: HL = the buffer. BC and DE are preserved.
 
 CLEAR_BUF:
 	push	bc
 	push	de
-	call	BUFFER_ADDR
-	push	hl
-	ld	d,h
-	ld	e,l
-	inc	de
+	ld	hl,CART_BUFFER
+	ld	de,CART_BUFFER+1
 	ld	(hl),0
 	ld	bc,SECTOR_SIZE-1
 	ldir
-	pop	hl
+	ld	hl,CART_BUFFER
 	pop	de
 	pop	bc
 	ret
 
-;--- HL = the work buffer
+;--- HL = the small buffer in the work area
 
-BUFFER_ADDR:
+SMALL_ADDR:
 	push	bc
 	push	iy
 	pop	hl
-	ld	bc,W_BUFFER
+	ld	bc,W_SMALL
 	add	hl,bc
 	pop	bc
+	ret
+
+;--- Map the cartridge buffer into page 2: page 2 of this slot, switched to
+;    the subslot this bank runs in. Interrupts stay off until BUF_EXIT, since
+;    a handler would find page 2 changed. The registers themselves are read
+;    and put back, not SLTTBL, which a program writing FFFFh may have left
+;    stale; SLTTBL is then set to match each time, since CALSLT works from
+;    it, and would otherwise switch page 2 back mid-call or afterwards (with
+;    MSX-DOS 2 running in the cartridge's own mapper, this slot is page 2's).
+;    Selecting page 3 for FFFFh takes the stack away meanwhile, so nothing
+;    between the two OUTs touches it.
+;    In:  IY = work area. Corrupts AF, BC, DE, HL.
+
+BUF_ENTER:
+	ld	a,i
+	di
+	push	af
+	pop	bc
+	ld	(iy+W_IFF),c
+
+	in	a,(0A8h)
+	ld	d,a		; D = the primary slot register as found
+	and	0Ch		; page 1: this slot
+	rlca
+	rlca
+	ld	c,a		; C = this slot in page 2's field
+	rlca
+	rlca
+	ld	b,a		; B = this slot in page 3's field
+	ld	a,d
+	and	3Fh
+	or	b
+	out	(0A8h),a	; page 3 = this slot
+	ld	a,(0FFFFh)
+	cpl
+	ld	e,a		; E = its subslot register as found
+	and	0Ch		; page 1: this subslot
+	rlca
+	rlca
+	ld	b,a
+	ld	a,e
+	and	0CFh
+	or	b
+	ld	(0FFFFh),a	; page 2 -> this subslot
+	ld	b,a
+	ld	a,d
+	and	0CFh
+	or	c
+	out	(0A8h),a	; page 2 = this slot, page 3 as it was
+	call	SET_SLTTBL
+
+	ld	(iy+W_SAVE_A8),d
+	ld	(iy+W_SAVE_SUB),e
+	ret
+
+;--- Put page 2 back as BUF_ENTER found it, and interrupts with it
+;    In:  IY = work area. Corrupts AF, BC, DE, HL.
+
+BUF_EXIT:
+	ld	d,(iy+W_SAVE_A8)
+	ld	e,(iy+W_SAVE_SUB)
+	ld	a,d
+	and	0Ch
+	rlca
+	rlca
+	rlca
+	rlca
+	ld	b,a		; B = this slot in page 3's field
+	ld	a,d
+	and	3Fh
+	or	b
+	out	(0A8h),a	; page 3 = this slot, page 2 as found
+	ld	a,e
+	ld	(0FFFFh),a
+	ld	a,d
+	out	(0A8h),a	; all as found
+	ld	b,e
+	call	SET_SLTTBL
+
+	ld	c,(iy+W_IFF)
+	push	bc
+	pop	af
+	ret	po
+	ei
+	ret
+
+;--- This slot's SLTTBL entry = B. Corrupts AF, HL.
+
+SET_SLTTBL:
+	in	a,(0A8h)
+	and	0Ch
+	rrca
+	rrca
+	add	a,SLTTBL & 0FFh
+	ld	l,a
+	ld	h,SLTTBL / 256
+	ld	(hl),b
 	ret
 
 ;--- Copy a zero terminated string to a caller's buffer of limited size

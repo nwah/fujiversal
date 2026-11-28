@@ -77,7 +77,11 @@ $(ROM_H): $(ROM_IMAGE) | $(BUILD_DIR)
 $(ROM_IMAGE): $(ROM_CFILES) $(ROM_AFILES)
 	defoogi make -C $(MSX_DIR)
 
+# The IO window's page 1 copy covers the ROM's last four bytes, so they must
+# be padding.
 $(UNAPI_H): $(UNAPI_ROM) | $(BUILD_DIR)
+	@test "$$(tail -c 4 $< | od -An -tx1 | tr -d ' \n')" = ffffffff \
+	  || { echo "$<: code reaches 7FFCh, where the IO window is" >&2; exit 1; }
 	defoogi xxd -i -n unapi_rom $< > $@
 
 $(UNAPI_ROM): $(UNAPI_SRC)
