@@ -447,6 +447,10 @@ void __time_critical_func(romulan)(void)
     else if (user_rom.isActive() && mapper.isRemap(bus)) {
       mapper.remap(bus);
     }
+    // A ROM must not drive the bus while the CPU is writing: some games
+    // (Konami's) write to their own ROM and expect the write to be ignored.
+    else if (Mapper::isWrite(bus)) {
+    }
 #endif
     else if (mapper.isMapped(bus, user_rom) && CoCoDisk::romSelected()) {
       unsigned rom_offset;
