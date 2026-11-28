@@ -28,17 +28,11 @@ pool, so it never shares the pool with a user ROM. Each mode command that
 enables it puts its banks back to their power-on state. With Nextor and no
 user ROM, subslot 0 is left empty so CONFIG does not run again.
 
-A mode that enables Nextor and clears bit 3 also makes subslot 3 a 128K
-memory mapper (ports FCh-FFh, write-only), taken from the upper half of the
-user ROM pool. A user ROM beside it must fit in 128K, and mode bit 6 (user
-ROM B) keeps it off. On a 64K MSX2 this is what lets Nextor boot in MSX-DOS
-2 mode: that mode needs a 128K mapper, and less boots MSX-DOS 1 mode.
-
-The RAM is opt-in. Bit 3 is set in the power-on mode (3Ch) every CONFIG
-sends, so the RAM stays off unless CONFIG clears it, which it does when the
-FujiNet's `enable_msx_ram` setting is on. Some MSX-DOS 1 disks (Columns, for
-one) hang during Nextor's boot with the RAM on, before their boot sector
-runs; with it off they boot in MSX-DOS 1 mode on the internal RAM.
+A mode that enables Nextor also makes subslot 3 a 128K memory mapper
+(ports FCh-FFh, write-only), taken from the upper half of the user ROM
+pool. Mode bit 6 (user ROM B) keeps it off, as does a user ROM beside it
+that is over 128K. On a 64K MSX2 this is what lets Nextor boot in MSX-DOS 2
+mode: that mode needs a 128K mapper, and less boots MSX-DOS 1 mode.
 
 The driver has no transport of its own. It finds the UNAPI ROM in subslot 1
 by the `FUJINET` tag at 4010h and calls the fixed entry at 4018h through

@@ -13,10 +13,9 @@
 // Expanded (power-on default): the subslot register is at FFFFh, subslot 0 holds
 // CONFIG or the user ROM, subslot 1 holds the UNAPI ROM (page 1) and the IO
 // window (BFFCh-BFFFh), subslot 2 holds the Nextor kernel when the mode enables
-// it, subslot 3 holds a 128K memory mapper when the mode asks for it beside
-// Nextor (mode bit 3 clear, bit 6 clear, and the user ROM small enough to share
-// the pool), so a machine with only 64K gets Nextor's full MSX-DOS 2 mode. It is
-// opt-in because some DOS 1 disks hang during Nextor's boot with it on. With
+// it, subslot 3 holds a 128K memory mapper beside Nextor unless user ROM B
+// (mode bit 6) or a user ROM too big to share the pool needs the space, so a
+// machine with only 64K gets Nextor's full MSX-DOS 2 mode. With
 // Nextor and no user ROM, subslot 0 is left empty so CONFIG doesn't run again.
 // Unexpanded with UNAPI: no register; every page is the UNAPI ROM and window.
 // Unexpanded without UNAPI: everything is CONFIG or the user ROM, which has
@@ -29,9 +28,6 @@ public:
   // On /RD boards the autostart bit enables Nextor instead.
   static constexpr uint8_t IO_FLAG_NEXTOR_ENABLE = 0b00000010;
   static constexpr uint8_t IO_FLAG_USERROM_ON   = 0b00000001;
-  // Set by every mode CONFIG sent before the RAM existed (0x3C), so it means
-  // the RAM stays off; clearing it asks for the RAM.
-  static constexpr uint8_t IO_FLAG_RAM_OFF      = 0b00001000;
   static constexpr uint8_t IO_FLAG_UNAPI_ENABLE = 0b00010000;
   static constexpr uint8_t IO_FLAG_EXPAND_SLOT  = 0b00100000;
   // Reserved for user ROM B in subslot 3; keeps the RAM out.
@@ -89,9 +85,9 @@ public:
 
   inline bool nextorEnabled(void) const { return _nextorEnabled; }
 
-  // Applies the UNAPI, EXPAND, Nextor and RAM bits of a ROM mode command. The
-  // RAM comes on beside Nextor when asked for and the user ROM, if any, leaves
-  // the pool's upper half free.
+  // Applies the UNAPI, EXPAND, Nextor and user ROM B bits of a ROM mode command. The
+  // RAM comes on beside Nextor unless user ROM B is on or the user ROM, if any,
+  // needs the pool's upper half.
   inline void setMode(uint8_t mode, bool userRomFitsBesideRam) {
     _unapiEnabled = mode & IO_FLAG_UNAPI_ENABLE;
     bool expanded = mode & IO_FLAG_EXPAND_SLOT;
@@ -99,7 +95,7 @@ public:
       _reg = 0;
     _expanded = expanded;
     _nextorEnabled = expanded && (mode & IO_FLAG_NEXTOR_ENABLE);
-    _ramEnabled = _nextorEnabled && !(mode & IO_FLAG_RAM_OFF) && !(mode & IO_FLAG_USERROM_B)
+    _ramEnabled = _nextorEnabled && !(mode & IO_FLAG_USERROM_B)
       && (!(mode & IO_FLAG_USERROM_ON) || userRomFitsBesideRam);
     _mainEmpty = _nextorEnabled && !(mode & IO_FLAG_USERROM_ON);
     return;
