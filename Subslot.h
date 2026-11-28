@@ -84,6 +84,7 @@ public:
   }
 
   inline bool nextorEnabled(void) const { return _nextorEnabled; }
+  inline bool ramEnabled(void) const { return _ramEnabled; }
 
   // Applies the UNAPI, EXPAND, Nextor and user ROM B bits of a ROM mode command. The
   // RAM comes on beside Nextor unless user ROM B is on or the user ROM, if any,

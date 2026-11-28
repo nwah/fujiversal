@@ -284,15 +284,18 @@ void __time_critical_func(romulan)(void)
     subslot.applyPowerOn();
 #ifdef PSM_IOWRITE
     // An OUT finishes before the next memory cycle starts, so applying pending
-    // port writes before each bus entry keeps their order.
-    while (pio_fifo_empty(PSM_BUS)) {
+    // port writes before each bus entry keeps their order. Watching two FIFOs
+    // makes every cycle wait a little longer to be seen, which a user ROM's
+    // reads can't afford, so the port writes are only taken while the RAM
+    // answers. Those made while it is off are dropped when a mode turns it on.
+    while (subslot.ramEnabled() && pio_fifo_empty(PSM_BUS)) {
       if (!pio_fifo_empty(PSM_IOWRITE)) {
         BusSignals io;
         io.combined = pio_get_fifo(PSM_IOWRITE);
         ram_mapper.writePort(io);
       }
     }
-    while (!pio_fifo_empty(PSM_IOWRITE)) {
+    while (subslot.ramEnabled() && !pio_fifo_empty(PSM_IOWRITE)) {
       BusSignals io;
       io.combined = pio_get_fifo(PSM_IOWRITE);
       ram_mapper.writePort(io);
@@ -417,6 +420,10 @@ void __time_critical_func(romulan)(void)
         // Command to enable/disable user ROM, or enable/disable ROM autostart
         if (bus.data & IO_FLAG_ROM_MODE_CMD) {
           subslot.setMode(bus.data, user_rom.fitsBesideRam());
+#ifdef PSM_IOWRITE
+          if (subslot.ramEnabled())
+            pio_sm_clear_fifos(state_machine[PSM_IOWRITE].pio, state_machine[PSM_IOWRITE].sm);
+#endif
           if (subslot.nextorEnabled())
             nextor.activate();
           // Enable/disable user ROM
