@@ -1,7 +1,7 @@
 ; FujiNet driver for the Nextor 3 kernel
 ;
 ;   Each FujiNet disk slot is one Nextor device: device 1 is slot 1, and so
-;   on up to slot 6. The kernel maps drives onto them itself.
+;   on up to slot 4. The kernel maps drives onto them itself.
 ;
 ;   The driver has no transport of its own. It reaches the FujiNet through
 ;   the UNAPI ROM: it finds that ROM by the FUJINET tag at 4010h and calls
@@ -21,7 +21,7 @@ FUJICMD_PERCOM_READ:	equ	'N'	; the mounted image's geometry
 PERCOM_LEN:		equ	12
 FUJI_FIELD_C1234:	equ	7	; one 32 bit value
 
-DEV_COUNT:		equ	6
+DEV_COUNT:		equ	4
 SLOT_ENTRY_LEN:		equ	38	; host slot, mode, file name
 SLOTS_REPLY:		equ	SLOT_ENTRY_LEN*8	; the FujiNet sends all eight
 
@@ -354,7 +354,9 @@ DV_PARAMS:
 	;--- A slot that is empty or holds a ROM is kept out of the partition
 	;    search, so it gets no drive at boot, the disks after it keep
 	;    consecutive letters, and searches don't read it. The flags follow the
-	;    slot, so a disk mounted there later is picked up.
+	;    slot, so a disk mounted there later is picked up. Each drive costs
+	;    about 1.5K of page 3 in MSX-DOS 1 mode, and DOS 1 games that put
+	;    their stack near D000h (Columns) crash when empty slots take drives.
 
 	call	SLOT_ENTRY
 	ld	e,09h		; removable, and not for automapping

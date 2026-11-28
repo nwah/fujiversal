@@ -1,7 +1,7 @@
 # msx/nextor3
 
 A Nextor 3.0 kernel ROM whose driver makes the FujiNet disk slots Nextor
-devices: device 1 is slot 1, up to slot 6, the slots CONFIG shows.
+devices: device 1 is slot 1, up to slot 4.
 
 ## Layout
 
@@ -39,12 +39,14 @@ allocates.
 
 - Availability comes from the device slot table: a slot with nothing in it,
   or holding a ROM, is offline.
-- A slot that is empty or holds a ROM is flagged as not for automapping,
-  so it gets no drive at boot, the disks around it keep consecutive
-  letters, and the kernel's partition search doesn't read it.
+- Only slots holding a disk get a drive at boot, in slot order, so there
+  are as many drives as mounted disks. Empty slots and ROMs are kept out of
+  the partition search. Each drive takes about 1.5K of page 3 in MSX-DOS 1
+  mode, and some DOS 1 games (Columns) put their stack where that pushes
+  the kernel's code, so empty slots taking drives would crash them.
 - A media change is a change in a slot's table entry. Remounting the same
   image is not seen as one.
-- One fetch of the table answers for all six devices for about 2 seconds
+- One fetch of the table answers for all four devices for about 2 seconds
   (120 frames), so a change of image can take that long to be seen. A
   failed read or write fetches it again on the next query.
 - An image whose PERCOM geometry fits a floppy (up to 84 tracks, 2 sides
