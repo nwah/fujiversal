@@ -18,7 +18,8 @@ ROM_CFILES = $(addprefix $(MSX_DIR)/src/,main.c)
 ROM_AFILES = $(addprefix $(MSX_DIR)/src/,portio.s timeout.s)
 ROM_H = $(BUILD_DIR)/rom.h
 UNAPI_OUT = $(CURDIR)/build/unapi
-UNAPI_SRC = $(wildcard msx/unapi/src/*.[chs] msx/unapi/src/*.inc msx/unapi/src/header/*.asm) \
+UNAPI_SRC = $(wildcard msx/unapi/src/*.[chs] msx/unapi/src/*.inc msx/unapi/src/header/*.asm \
+            msx/unapi/src/basic/*) \
             msx/unapi/Makefile msx/unapi/pragma.inc
 NEXTOR_OUT = $(CURDIR)/build/nextor3
 NEXTOR_SRC = $(wildcard msx/nextor3/src/*) msx/nextor3/Makefile
@@ -78,10 +79,15 @@ $(ROM_IMAGE): $(ROM_CFILES) $(ROM_AFILES)
 	defoogi make -C $(MSX_DIR)
 
 # The IO window's page 1 copy covers the ROM's last four bytes, so they must
-# be padding.
+# be padding. FujiNet BASIC's BSS must end below D800h: a disk ROM with up to
+# four drives reserves its work area off the top of RAM above that.
+UNAPI_BSS_CEILING = 0xD800
 $(UNAPI_H): $(UNAPI_ROM) | $(BUILD_DIR)
 	@test "$$(tail -c 4 $< | od -An -tx1 | tr -d ' \n')" = ffffffff \
 	  || { echo "$<: code reaches 7FFCh, where the IO window is" >&2; exit 1; }
+	@end=$$(sed -n 's/^__BSS_END_head *= *[$$]\([0-9A-Fa-f]*\).*/\1/p' $(<:.rom=.map)); \
+	  test -n "$$end" && test $$((0x$$end)) -le $$(($(UNAPI_BSS_CEILING))) \
+	  || { echo "$<: BSS ends at $${end:-?}h, past $(UNAPI_BSS_CEILING)" >&2; exit 1; }
 	defoogi xxd -i -n unapi_rom $< > $@
 
 $(UNAPI_ROM): $(UNAPI_SRC)

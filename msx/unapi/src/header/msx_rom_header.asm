@@ -1,9 +1,14 @@
-        EXTERN INIT
+        EXTERN rom_init
+        EXTERN call_handler
+        EXTERN device_handler
         EXTERN UNAPI_ENTRY
 
 _header_start:
-        defb "AB"       ; MSX ROM Signature
-        defw INIT       ; Init routine
+        defb "AB"               ; MSX ROM Signature
+        defw rom_init           ; INIT: the UNAPI's, then FujiNet BASIC's
+        defw call_handler       ; STATEMENT: CALL commands
+        defw device_handler     ; DEVICE: "N:"
+        defw 0                  ; TEXT: none
 
         ;;  Pad to 16 bytes from the start of the header
         defs 16 - ($ - _header_start), 0
