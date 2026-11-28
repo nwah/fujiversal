@@ -5,6 +5,7 @@
 #include "Mapper.h"
 #include "Subslot.h"
 #include "Nextor.h"
+#include "RamMapper.h"
 #include "CoCoDisk.h"
 #include "FujiBusPacket.h"
 #include "fujiDeviceID.h"
@@ -68,7 +69,11 @@
 #define PSM_BUS     PSM_WAITSEL
 #endif
 
-pio_sm_t state_machine[3];
+#ifdef RD_PIN
+#define PSM_IOWRITE 3
+#endif
+
+pio_sm_t state_machine[4];
 #define pio_get_fifo(n) pio_sm_get_blocking(state_machine[n].pio, state_machine[n].sm)
 #define pio_put_fifo(n, d) pio_sm_put(state_machine[n].pio, state_machine[n].sm, d)
 #define pio_fifo_empty(n) pio_sm_is_rx_fifo_empty(state_machine[n].pio, state_machine[n].sm)
@@ -100,6 +105,7 @@ UserROM user_rom;
 Mapper mapper;
 Subslot subslot;
 Nextor nextor;
+RamMapper ram_mapper;
 CoCoDisk disk;
 
 #define disk_run() disk.run([] { return pio_fifo_empty(PSM_BUS); })
@@ -203,6 +209,16 @@ void setup_pio_irq_logic()
   }
 #endif // PSM_SENDBUS
 
+#ifdef PSM_IOWRITE
+  // Setup state machine that captures OUTs to the mapper ports. After send_bus
+  // and before read, which must claim D0-D7 last.
+  {
+    sm_setup_t io_write_setup {};
+    io_write_init_setup(&io_write_setup);
+    setup_state_machine(&state_machine[PSM_IOWRITE], &io_write_setup);
+  }
+#endif // PSM_IOWRITE
+
   // Setup state machine that handles CPU read by putting byte on bus
   {
     sm_setup_t read_setup {};
@@ -246,9 +262,26 @@ void __time_critical_func(romulan)(void)
 
 
   setup_pio_irq_logic();
+  ram_mapper.attach(user_rom.ramHalf());
 
   while (true) {
     subslot.applyPowerOn();
+#ifdef PSM_IOWRITE
+    // An OUT finishes before the next memory cycle starts, so applying pending
+    // port writes before each bus entry keeps their order.
+    while (pio_fifo_empty(PSM_BUS)) {
+      if (!pio_fifo_empty(PSM_IOWRITE)) {
+        BusSignals io;
+        io.combined = pio_get_fifo(PSM_IOWRITE);
+        ram_mapper.writePort(io);
+      }
+    }
+    while (!pio_fifo_empty(PSM_IOWRITE)) {
+      BusSignals io;
+      io.combined = pio_get_fifo(PSM_IOWRITE);
+      ram_mapper.writePort(io);
+    }
+#endif // PSM_IOWRITE
     bus.combined = pio_get_fifo(PSM_BUS);
 #if !defined(BOARD_picorom_coco) && !defined(BOARD_coco_proto_260402) && !defined(BOARD_msx_proto_260402)
     if (bus.combined == last_bus_state)
@@ -284,6 +317,14 @@ void __time_critical_func(romulan)(void)
       int data = nextor.access(bus);
       if (data >= 0)
         pio_put_fifo(PSM_READ, data);
+      last_bus_state = bus.combined;
+      continue;
+    }
+    if (holder == Subslot::HOLDER_RAM) {
+      if (!Mapper::isWrite(bus))
+        pio_put_fifo(PSM_READ, ram_mapper.read(bus.addr));
+      else
+        ram_mapper.write(bus);
       last_bus_state = bus.combined;
       continue;
     }
@@ -348,7 +389,7 @@ void __time_critical_func(romulan)(void)
       case IO_CONTROL: // Write control reg
         // Command to enable/disable user ROM, or enable/disable ROM autostart
         if (bus.data & IO_FLAG_ROM_MODE_CMD) {
-          subslot.setMode(bus.data);
+          subslot.setMode(bus.data, user_rom.fitsBesideRam());
           if (subslot.nextorEnabled())
             nextor.activate();
           // Enable/disable user ROM

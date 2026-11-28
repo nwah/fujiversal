@@ -22,6 +22,7 @@ class UserROM
 private:
   uint8_t _romData[ROM_MAX_SEGS * ROM_SEG_SIZE];
   int _writePos = -1, _openSegment = -1;
+  size_t _extent = 0;   // end of the most recently closed ROM in the pool
 
 public:
   uint8_t *activeBase = nullptr;
@@ -49,6 +50,10 @@ public:
       activate();
     return;
   }
+
+  // The RAM mapper borrows the upper half of the pool.
+  inline uint8_t *ramHalf(void) { return &_romData[sizeof(_romData) / 2]; }
+  inline bool fitsBesideRam(void) const { return _extent <= sizeof(_romData) / 2; }
 
   inline bool isClosed(void) { return _writePos < 0; }
   inline bool isActive(void) { return activeBase != nullptr; }

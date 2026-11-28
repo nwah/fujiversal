@@ -108,6 +108,49 @@ void send_bus_init_setup(sm_setup_t *setup)
 };
 %}
 
+.program io_write
+; One capture per OUT to the memory mapper ports FCh-FFh. I/O cycles don't
+; assert /SLTSL, so this watches /WR and /IORQ instead. The jmp pin is /IORQ.
+.wrap_target
+        wait 0 gpio WR_PIN [7]  ; a write, given time to settle
+        jmp pin done            ; /IORQ high: a memory write
+        mov osr, ~pins          ; inverted, so A2..A7 of FCh-FFh read as 0
+        out null, 2             ; drop A0..A1
+        out x, 6
+        jmp x-- done            ; any of A2..A7 low: another port
+        mov isr, pins           ; the cycle, laid out as send_bus pushes it
+        push noblock
+done:
+        wait 1 gpio WR_PIN
+.wrap
+
+% c-sdk {
+static const pin_range_t io_write_pins[] = {
+  { A0_PIN, ADDR_WIDTH },
+  { RD_PIN, 1          },
+  { WR_PIN, 1          },
+  { IORQ_PIN, 1        },
+  { MEMRQ_PIN, 1       },
+  { D0_PIN, DATA_WIDTH },
+  {},
+};
+
+// Set this up before read: claiming the pins hands D0-D7 to this PIO, and
+// read has to take them back to drive them.
+void io_write_init_setup(sm_setup_t *setup)
+{
+  setup->program	    = &io_write_program;
+  setup->get_default_config = io_write_program_get_default_config;
+  setup->pins		    = io_write_pins;
+  setup->in_instr_base	    = 0;
+  setup->out_instr_base	    = -1;
+  setup->sideset_base	    = -1;
+  setup->jmp_pin	    = IORQ_PIN;
+  // Receive only: take the TX half as extra depth.
+  setup->fifo_join          = PIO_FIFO_JOIN_RX;
+};
+%}
+
 .program read
         mov x, ~null            ; set X to all 1s, set DIR_PIN to high
 .wrap_target

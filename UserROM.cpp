@@ -68,6 +68,7 @@ size_t UserROM::close(void)
 #ifdef OBSOLETE
   bankCount = std::max<uint16_t>(1, (_segmentSize[_openSegment] + bankSize - 1) / bankSize);
 #endif /* OBSOLETE */
+  _extent = offset + size;
   _writePos = _openSegment = -1;
 
 #ifdef OBSOLETE
@@ -81,6 +82,7 @@ void UserROM::reset(void)
 {
   deactivate();
   _writePos = _openSegment = -1;
+  _extent = 0;
   _selectedSegment = 0;
 #ifdef OBSOLETE
   bankCount = 1;

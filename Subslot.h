@@ -13,8 +13,11 @@
 // Expanded (power-on default): the subslot register is at FFFFh, subslot 0 holds
 // CONFIG or the user ROM, subslot 1 holds the UNAPI ROM (page 1) and the IO
 // window (BFFCh-BFFFh), subslot 2 holds the Nextor kernel when the mode enables
-// it, subslot 3 is empty. With Nextor and no user ROM, subslot 0 is left empty
-// so CONFIG doesn't run again.
+// it, subslot 3 holds a 128K memory mapper when the mode asks for it beside
+// Nextor (mode bit 3 clear, bit 6 clear, and the user ROM small enough to share
+// the pool), so a machine with only 64K gets Nextor's full MSX-DOS 2 mode. It is
+// opt-in because some DOS 1 disks hang during Nextor's boot with it on. With
+// Nextor and no user ROM, subslot 0 is left empty so CONFIG doesn't run again.
 // Unexpanded with UNAPI: no register; every page is the UNAPI ROM and window.
 // Unexpanded without UNAPI: everything is CONFIG or the user ROM, which has
 // the IO window while the user ROM is inactive.
@@ -26,18 +29,24 @@ public:
   // On /RD boards the autostart bit enables Nextor instead.
   static constexpr uint8_t IO_FLAG_NEXTOR_ENABLE = 0b00000010;
   static constexpr uint8_t IO_FLAG_USERROM_ON   = 0b00000001;
+  // Set by every mode CONFIG sent before the RAM existed (0x3C), so it means
+  // the RAM stays off; clearing it asks for the RAM.
+  static constexpr uint8_t IO_FLAG_RAM_OFF      = 0b00001000;
   static constexpr uint8_t IO_FLAG_UNAPI_ENABLE = 0b00010000;
   static constexpr uint8_t IO_FLAG_EXPAND_SLOT  = 0b00100000;
+  // Reserved for user ROM B in subslot 3; keeps the RAM out.
+  static constexpr uint8_t IO_FLAG_USERROM_B    = 0b01000000;
 
   // What serves a cycle: nothing, CONFIG or the user ROM, UNAPI and the IO window,
-  // or the Nextor kernel.
-  enum Holder : uint8_t { HOLDER_NONE, HOLDER_MAIN, HOLDER_UNAPI, HOLDER_NEXTOR };
+  // the Nextor kernel, or the RAM mapper.
+  enum Holder : uint8_t { HOLDER_NONE, HOLDER_MAIN, HOLDER_UNAPI, HOLDER_NEXTOR, HOLDER_RAM };
 
 private:
   uint8_t _reg = 0;
   bool _expanded = true;
   bool _unapiEnabled = true;
   bool _nextorEnabled = false;
+  bool _ramEnabled = false;
   bool _mainEmpty = false;   // Nextor without a user ROM: subslot 0 holds nothing
   volatile bool _powerOnPending = false;   // set by core 0, applied by core 1
 
@@ -60,7 +69,7 @@ public:
         return HOLDER_UNAPI;
       if (sub == 2)
         return _nextorEnabled ? HOLDER_NEXTOR : HOLDER_NONE;
-      return HOLDER_NONE;
+      return _ramEnabled ? HOLDER_RAM : HOLDER_NONE;
     }
     return _unapiEnabled ? HOLDER_UNAPI : HOLDER_MAIN;
   }
@@ -80,14 +89,18 @@ public:
 
   inline bool nextorEnabled(void) const { return _nextorEnabled; }
 
-  // Applies the UNAPI, EXPAND and Nextor bits of a ROM mode command.
-  inline void setMode(uint8_t mode) {
+  // Applies the UNAPI, EXPAND, Nextor and RAM bits of a ROM mode command. The
+  // RAM comes on beside Nextor when asked for and the user ROM, if any, leaves
+  // the pool's upper half free.
+  inline void setMode(uint8_t mode, bool userRomFitsBesideRam) {
     _unapiEnabled = mode & IO_FLAG_UNAPI_ENABLE;
     bool expanded = mode & IO_FLAG_EXPAND_SLOT;
     if (expanded != _expanded)
       _reg = 0;
     _expanded = expanded;
     _nextorEnabled = expanded && (mode & IO_FLAG_NEXTOR_ENABLE);
+    _ramEnabled = _nextorEnabled && !(mode & IO_FLAG_RAM_OFF) && !(mode & IO_FLAG_USERROM_B)
+      && (!(mode & IO_FLAG_USERROM_ON) || userRomFitsBesideRam);
     _mainEmpty = _nextorEnabled && !(mode & IO_FLAG_USERROM_ON);
     return;
   }
@@ -100,6 +113,7 @@ public:
       _expanded = true;
       _unapiEnabled = true;
       _nextorEnabled = false;
+      _ramEnabled = false;
       _mainEmpty = false;
       _reg = 0;
     }
@@ -113,7 +127,7 @@ public:
 class Subslot
 {
 public:
-  enum Holder : uint8_t { HOLDER_NONE, HOLDER_MAIN, HOLDER_UNAPI, HOLDER_NEXTOR };
+  enum Holder : uint8_t { HOLDER_NONE, HOLDER_MAIN, HOLDER_UNAPI, HOLDER_NEXTOR, HOLDER_RAM };
 
   template <typename T> inline bool isRegister(T) const { return false; }
   inline uint8_t readRegister(void) const { return 0xFF; }
@@ -122,7 +136,7 @@ public:
   inline bool ioWindowOpen(Holder, bool userRomActive) const { return !userRomActive; }
   static inline int unapiByte(uint16_t) { return -1; }
   inline bool nextorEnabled(void) const { return false; }
-  inline void setMode(uint8_t) {}
+  inline void setMode(uint8_t, bool) {}
   inline void requestPowerOn(void) {}
   inline void applyPowerOn(void) {}
 };

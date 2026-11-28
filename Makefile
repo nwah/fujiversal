@@ -35,7 +35,7 @@ UF2_BINARY = $(BUILD_DIR)/fujiversal_$(BOARD).uf2
 
 SRC = main.cpp board_defs.h setup_sm.cpp setup_sm.h FujiBusPacket.cpp	\
       FujiBusPacket.h UserROM.h UserROM.cpp RingBuffer.h Mapper.h Subslot.h	\
-      Nextor.h CoCoDisk.h WD1773.h WD1773.cpp SectorLink.h fujiDeviceID.h	\
+      Nextor.h RamMapper.h CoCoDisk.h WD1773.h WD1773.cpp SectorLink.h fujiDeviceID.h	\
       fujiCommandID.h diag_uart.cpp diag_uart.h $(ROM_H) $(UNAPI_H)	\
       $(NEXTOR_H)
 
