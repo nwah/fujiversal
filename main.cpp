@@ -642,6 +642,8 @@ int main()
   RingBuffer<RING_SIZE> ring_rx;
   uint32_t last_cc_seen = 0, last_ring_sent = 0, now, loop_begin;
   bool our_command = false, serial_ready = false;
+  // Inside a packet for the computer, so the next SLIP_END closes it.
+  bool passing = false;
   ByteBuffer command_buf;
   uint8_t link_out[disk.link.MAX_SEND];
   uint32_t last_dw_seen = 0;
@@ -735,6 +737,7 @@ int main()
         for (char c : command_buf)
           ring_rx.put((uint8_t) c);
         command_buf.clear();
+        passing = false;
       }
     }
 
@@ -750,6 +753,14 @@ int main()
         input = rc;
         if (disk.link.active())
           link_send(link_out, disk.link.receive(rc, link_out));
+        else if (passing && input == SLIP_END) {
+          // The end of a packet for the computer goes straight through: held
+          // as a possible start, it would wait out the timeout, and a packet
+          // for us arriving before then would be taken for the computer's.
+          ring_rx.put(input);
+          passing = false;
+          last_dw_seen = now;
+        }
         else if (!command_buf.size() && input != SLIP_END) {
           ring_rx.put(input);
           last_dw_seen = now;
@@ -763,14 +774,21 @@ int main()
 
           size_t command_size = command_buf.size();
           if (command_buf.size()) {
+            // Two ENDs in a row: the first closed something, the second
+            // may open a packet for us.
+            if (command_size == 2 && input == SLIP_END) {
+              ring_rx.put(command_buf.front());
+              command_buf.erase(command_buf.begin());
+            }
             // If second char is not a command for us, send command_buf to RBS
-            if (command_size == 2 && input != FUJI_DEVICEID_DBC) {
+            else if (command_size == 2 && input != FUJI_DEVICEID_DBC) {
 #if VERBOSE_DEBUG
               DEBUG_PRINTF("Command not us\r\n");
 #endif // VERBOSE_DEBUG
               for (char c : command_buf)
                 ring_rx.put((uint8_t) c);
               command_buf.clear();
+              passing = true;
             }
             else if (command_size > 1 && input == SLIP_END) {
               if (!process_command(command_buf)) {
