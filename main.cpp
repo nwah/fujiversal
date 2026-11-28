@@ -318,6 +318,17 @@ void __time_critical_func(romulan)(void)
       continue;
     }
     Subslot::Holder holder = subslot.holder(bus);
+#ifdef RD_PIN
+    // A running user ROM's reads come first: they have the least time to
+    // spare, and nothing else in its subslot answers them (its IO window is
+    // closed while it runs, and bank registers take only writes).
+    if (holder == Subslot::HOLDER_MAIN && user_rom.isActive() && !Mapper::isWrite(bus)) {
+      if (mapper.isMapped(bus, user_rom))
+        pio_put_fifo(PSM_READ, rom_ptr[mapper.offset(bus)]);
+      last_bus_state = bus.combined;
+      continue;
+    }
+#endif
     if (holder == Subslot::HOLDER_NONE) {
       last_bus_state = bus.combined;
       continue;
